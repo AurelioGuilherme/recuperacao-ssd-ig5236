@@ -12,7 +12,7 @@ Pontos importantes aprendidos na pratica (veja docs/09-como-funciona.md):
   - Em qualquer falha o script NAO sai: mantem o dispositivo aberto (hold), porque o dispositivo morre
     quando o processo que o segura termina.
 Este arquivo depende do netac_pipeline.py do projeto upstream (MIT), baixado em vendor/."""
-import hashlib, json, os, select, sys, time
+import hashlib, json, os, select, signal, sys, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FW_DIR = os.environ.get("NETAC_FW_DIR", os.path.join(ROOT, "firmware"))
@@ -148,26 +148,27 @@ def settle(nv, label, maxs=150):
 
 def show_mpinfo(d, label):
     if d is None:
-        print(f"[{label}] mpinfo: sem resposta"); return
+        print(f"[{label}] mpinfo: sem resposta"); return None
     out = os.path.join(FW_DIR, f"mpinfo_{label}.bin")
     with open(out, "wb") as f:
         f.write(d)
     print(f"[{label}] mpinfo salvo em {out} | bytes nao-zero: {sum(1 for b in d if b)}/4096")
     print("  primeiros 64 bytes:", d[:64].hex())
-    achou = 0
+    achou = set()
     for i in range(64):
         e = d[0x24E + 6 * i: 0x24E + 6 * i + 6]
         if len(e) < 6 or e in (b"\x00" * 6, b"\xff" * 6):
             continue
-        achou += 1
+        achou.add(e[0])
         print(f"  entrada {i:02d}: {e.hex()}  fabricante: {MFR.get(e[0], 'desconhecido')}")
     if not achou:
         print("  nenhuma entrada de NAND em 0x24E (offset vem do projeto ssd-flash-id; nao verificado neste disco)")
+    return achou
 
 
-def hold(nv, msg):
+def hold(nv, msg, code=3):
     print("\n" + msg)
-    print("Processo mantido ABERTO. Em outro terminal: lspci -nn -s 01:00.0 ; dmesg | tail")
+    print("Processo mantido ABERTO. Em outro terminal: lspci -nn -d 1dbe: ; sudo dmesg | tail")
     print("Aperte Enter aqui para encerrar (isso fecha o dispositivo VFIO).")
     last = None
     while True:
@@ -179,7 +180,7 @@ def hold(nv, msg):
         if s != last:
             print(f"  [hold] {fmt(s)}")
             last = s
-    sys.exit(3)
+    sys.exit(code)
 
 
 def gate(texto, frase):
@@ -193,26 +194,26 @@ def gate_alive(nv, texto, frase):
     """Como gate(), mas manda um mpinfo (so leitura) a cada 3 s para manter o controlador ativo."""
     print("\n" + "=" * 64 + "\n" + texto)
     print(f"Digite exatamente {frase} e Enter (Enter vazio aborta). Keepalive ativo.")
-    falhas = 0
     while True:
         r, _, _ = select.select([sys.stdin], [], [], 3)
         if r:
             resp = sys.stdin.readline().strip()
             if resp != frase:
-                hold(nv, "Abortado pelo usuario; nada alem do loader foi gravado.")
+                hold(nv, "Abortado pelo usuario; o rdisk NAO foi gravado (loader/programmer ja foram).")
             return
         d = nv.get_mpinfo(0, verbose=False)
         if d is None:
-            falhas += 1
-            print(f"  [keepalive] sem resposta ({falhas})")
-            if falhas >= 2:
-                hold(nv, "O controlador parou de responder enquanto esperava a confirmacao.")
-        else:
-            falhas = 0
+            hold(nv, "O controlador parou de responder enquanto esperava a confirmacao.")
 
 
 def is_prog(ident):
     return "INNOGRIT" in ident[1] or "SSD-DRAM" in ident[0]
+
+
+def prog_parado(ident):
+    """Programmer ja rodando no INICIO. Um SSD saudavel tambem se chama INNOGRIT, mas o serial
+    visto termina em -F; o do programmer termina em -V (observado em um unico disco)."""
+    return ident[0].startswith("SSD-DRAM") and ident[0].endswith("-V")
 
 
 def download_nsid0(nv, data, label):
@@ -233,7 +234,7 @@ def download_nsid0(nv, data, label):
     return True
 
 
-def main():
+def flash():
     mode = sys.argv[1] if len(sys.argv) > 1 else "check"
     if mode not in ("check", "run"):
         print("uso: guided_flash.py [check|run]"); sys.exit(1)
@@ -255,15 +256,20 @@ def main():
     if mode == "check":
         print(f"\nModo check: nada foi gravado. ROM mode: {rom}")
         return
+    if not rom and not prog_parado(ident):
+        print(f"\nEste disco NAO esta em ROM mode nem parado no programmer (SN={ident[0]!r} MN={ident[1]!r}).\n"
+              "Pode ser um SSD saudavel. Nada foi gravado.")
+        sys.exit(4)
 
-    alive = False  # True se o controlador responde mpinfo na sessao atual, depois do loader
+    estado["nv"] = nv  # daqui em diante, qualquer erro inesperado vira hold
+    nand = next((k for k, v in MFR.items() if v == PK["nand"]), None)
 
     # ---- etapa 1: ToRecovery + loader ----
     if rom:
         gate("ETAPAS 1 e 2 (SEM PAUSA ENTRE ELAS): ToRecovery (0xF7), GRAVAR loader.fw e depois\n"
-             "GRAVAR programmer+cust+3SJ11+ymtcx2.fw (pacote para NAND YMTC).\n"
+             f"GRAVAR {PROG} (pacote para NAND {PK['nand']}).\n"
              "O controlador volta ao ROM se ficar parado entre as duas etapas, entao nao ha como pausar.\n"
-             "Se a NAND nao for YMTC, o disco pode sumir do barramento.\n"
+             f"Se a NAND nao for {PK['nand']}, o disco pode sumir do barramento.\n"
              "Evidencia: marcacao NTEF na NAND, PN e data do QC (nao e prova).\n"
              "A etapa destrutiva (BrandNew/rdisk) so ocorre depois, com outra confirmacao.",
              "GRAVAR LOADER E PROGRAMMER")
@@ -279,7 +285,7 @@ def main():
 
     # ---- etapa 2: programmer ----
     if not is_prog(ident):
-        print("\nETAPA 2 (sem pausa; ja confirmada no inicio): gravando programmer+cust+3SJ11+ymtcx2.fw")
+        print(f"\nETAPA 2 (sem pausa; ja confirmada no inicio): gravando {PROG}")
         if not P.flash_file(nv, path(PROG)):
             hold(nv, "FALHOU a gravacao do programmer.")
         ident = settle(nv, "pos-programmer", maxs=150)
@@ -296,26 +302,45 @@ def main():
         if d and any(d):
             break
         time.sleep(5)
-    show_mpinfo(d, "pos_programmer")
+    vistos = show_mpinfo(d, "pos_programmer")
+    if vistos is None:
+        hold(nv, "Sem mpinfo: nao da para conferir a NAND. A etapa destrutiva NAO foi feita.")
+    outros = (vistos & set(MFR)) - {nand}
+    if outros and nand not in vistos:
+        hold(nv, f"NAND {', '.join(MFR[c] for c in outros)} nao combina com o pacote {PK['nand']}. "
+                 "A etapa destrutiva NAO foi feita.")
+    frase, alerta = "APAGAR E GRAVAR RDISK", f"NAND conferida pelo mpinfo: {PK['nand']}."
+    if vistos & set(MFR) != {nand}:
+        frase = "APAGAR SEM CONFIRMAR A NAND"
+        alerta = f"ATENCAO: o mpinfo NAO confirmou NAND {PK['nand']}. So continue com prova fisica do chip."
 
     # ---- etapa 3: destrutiva ----
     gate_alive(nv, "ETAPA 3 (SEM VOLTA): BrandNew + RemoveCheck, gravar rdisk, CONF, commit 0x19,\n"
-         "SmartClean e BrandNew final. Todos os dados antigos serao perdidos.\n"
-         "Confira acima o fabricante da NAND (0x9B = YMTC) antes de continuar.",
-         "APAGAR E GRAVAR RDISK")
+         "SmartClean e BrandNew final. Todos os dados antigos serao perdidos.\n" + alerta, frase)
+
+    def vendor(nome, opcode, cdw12=0):
+        st = nv.admin(opcode, cdw12=cdw12, cdw14=GRIT, cdw15=INNO, timeout=60)
+        print(f"{nome}: {st}")
+        return st == 0
+
     nv.enable(timeout=20)
-    print("BrandNew:", nv.admin(0xE4, cdw12=1, cdw14=GRIT, cdw15=INNO, timeout=60))
-    print("RemoveCheck:", nv.admin(0xE4, cdw12=5, cdw14=GRIT, cdw15=INNO, timeout=60))
+    for nome, cdw12 in (("BrandNew", 1), ("RemoveCheck", 5)):
+        if not vendor(nome, 0xE4, cdw12):
+            hold(nv, f"FALHOU {nome}. O rdisk NAO foi gravado.")
     time.sleep(2)
-    data = open(path(RDISK), "rb").read()
+    with open(path(RDISK), "rb") as f:
+        data = f.read()
     nv.enable(timeout=20)
     if not download_nsid0(nv, data, "rdisk"):
         hold(nv, "FALHOU o download do rdisk.")
-    conf = None
     if data[:4] == b"CMFG":
         conf, _ = P.cmfg_conf_page(data)
-    if conf:
-        print("CONF 0xE5:", nv.set_fwconfig(conf))
+        if not conf:
+            hold(nv, "rdisk CMFG sem pagina CONF. Commit NAO enviado.")
+        st = nv.set_fwconfig(conf)
+        print("CONF 0xE5:", st)
+        if st != 0:
+            hold(nv, "FALHOU a gravacao da pagina CONF. Commit NAO enviado.")
     time.sleep(3)
     st = nv.admin(0x10, cdw10=0x19, nsid=0, timeout=180)
     print("commit 0x19 ->", st)
@@ -323,15 +348,33 @@ def main():
         hold(nv, "FALHOU o commit do rdisk.")
     wait_reset(nv, "pos-rdisk", maxs=60)
     print("pos-rdisk:", identify_once(nv, "pos-rdisk"))
+    nv.enable(timeout=20)
+    falhou = [n for n, op, c in (("SmartClean", 0xD0, 0), ("BrandNew", 0xE4, 1)) if not vendor(n, op, c)]
+    final = identify_once(nv, "final")
+    print("IDENT FINAL:", final)
+    if not final:
+        falhou.append("Identify final")
+    energia = "desligue o PC e corte a energia (chave da fonte) por ~30 s. Reiniciar NAO basta."
+    if falhou:
+        hold(nv, f"rdisk gravado, mas FALHOU: {', '.join(falhou)}. Guarde o log. Depois " + energia, 5)
+    hold(nv, "FIM. AGORA: " + energia, 0)
+
+
+estado = {}
+
+
+def main():
+    # Ctrl+C ou queda do terminal no meio da gravacao deixariam o disco pela metade
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
     try:
-        nv.enable(timeout=20)
-        print("SmartClean:", nv.admin(0xD0, cdw14=GRIT, cdw15=INNO, timeout=60))
-        print("BrandNew:", nv.admin(0xE4, cdw12=1, cdw14=GRIT, cdw15=INNO, timeout=60))
-        print("IDENT FINAL:", identify_once(nv, "final"))
-    except Exception as e:
-        print("erro na finalizacao:", e)
-    hold(nv, "FIM. AGORA: desligue o PC e corte a energia (chave da fonte) por ~30 s. "
-             "Reiniciar NAO basta.")
+        flash()
+    except Exception:
+        if "nv" not in estado:
+            raise
+        traceback.print_exc()
+        hold(estado["nv"], "ERRO inesperado (veja acima).")
 
 
 if __name__ == "__main__":

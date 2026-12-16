@@ -13,6 +13,6 @@ ANTES DE CONTINUAR (leia):
 AVISO
 confirma "Voce rodou o 05-check.sh e ele passou? O dissipador do SSD esta no lugar?" "ESTOU PRONTO"
 LOG="$LOG_DIR/run-$(date +%Y%m%d-%H%M%S).log"
-sudo env NETAC_FW_DIR="$FW_DIR" NETAC_UPSTREAM="$UPSTREAM" NETAC_CDEV="$CDEV" NETAC_QSIZE=2 \
-    python3 -u "$ROOT/tools/guided_flash.py" run 2>&1 | tee "$LOG"
+sudo env NETAC_FW_DIR="$FW_DIR" NETAC_PACOTE="$PACOTE" NETAC_UPSTREAM="$UPSTREAM" NETAC_CDEV="$CDEV" NETAC_QSIZE=2 \
+    python3 -u "$ROOT/tools/guided_flash.py" run 2>&1 | tee -i "$LOG"
 echo; info "Log: $LOG"

@@ -46,7 +46,7 @@ Instala `git python3 pciutils nvme-cli smartmontools f3 parted e2fsprogs p7zip-f
 ./scripts/linux/01-baixar-upstream.sh
 ```
 
-Clona `Egorich-print/netac-nv7000-recovery` (licença MIT) em `vendor/` e registra o commit em `logs/upstream-commit.txt`. Nossa ferramenta (`tools/guided_flash.py`) importa o `netac_pipeline.py` dele, que implementa o acesso direto ao controlador. **Não atualize esse clone** (`git pull`) durante o procedimento.
+Clona `Egorich-print/netac-nv7000-recovery` (licença MIT) em `vendor/` e usa um commit fixo (revisado), registrado em `logs/upstream-commit.txt`. Nossa ferramenta (`tools/guided_flash.py`) importa o `netac_pipeline.py` dele, que implementa o acesso direto ao controlador. **Não atualize esse clone** (`git pull`) durante o procedimento.
 
 ## Passo 4 — Firmware
 

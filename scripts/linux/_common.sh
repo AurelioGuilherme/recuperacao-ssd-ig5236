@@ -4,6 +4,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FW_DIR="${NETAC_FW_DIR:-$ROOT/firmware}"
 UPSTREAM="${NETAC_UPSTREAM:-$ROOT/vendor/netac-nv7000-recovery}"
+PACOTE="${NETAC_PACOTE:-$FW_DIR/pacote-3SJ11.json}"
 LOG_DIR="$ROOT/logs"
 mkdir -p "$LOG_DIR"
 

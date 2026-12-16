@@ -17,13 +17,13 @@ ROOT_DISK="/dev/$(lsblk -no PKNAME "$ROOT_SRC" 2>/dev/null | head -1)"
 lsblk -o NAME,MODEL,SIZE,TYPE "$DEVICE"
 confirma "ISTO VAI APAGAR TUDO EM $DEVICE (cria uma tabela GPT e uma particao ext4 de teste)." "$DEVICE"
 
-sudo parted -s "$DEVICE" mklabel gpt mkpart primary ext4 1MiB 100%
+sudo parted -s "$DEVICE" mklabel gpt mkpart primary ext4 1MiB 100% || die "parted falhou."
 sudo partprobe "$DEVICE"; sudo udevadm settle; sleep 1
 if [[ "$DEVICE" =~ [0-9]$ ]]; then PART="${DEVICE}p1"; else PART="${DEVICE}1"; fi
 [ -b "$PART" ] || die "Particao $PART nao apareceu."
-sudo mkfs.ext4 -F -L teste-f3 "$PART"
+sudo mkfs.ext4 -F -L teste-f3 "$PART" || die "mkfs falhou."
 MNT="$(sudo mktemp -d /mnt/f3.XXXXXX)"
-sudo mount "$PART" "$MNT"
+sudo mount "$PART" "$MNT" || die "mount falhou."
 sudo chown "$USER" "$MNT"
 SRC="$(findmnt -n -o SOURCE "$MNT")"
 [ "$SRC" = "$PART" ] || { sudo umount "$MNT"; die "O ponto de teste nao esta no $PART (esta em $SRC). Abortando para nao encher outro disco."; }
