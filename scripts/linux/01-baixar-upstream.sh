@@ -3,8 +3,6 @@
 # Nosso tools/guided_flash.py importa o netac_pipeline.py dele.
 source "$(dirname "$0")/_common.sh"
 URL="https://github.com/Egorich-print/netac-nv7000-recovery"
-# Commit revisado: o codigo roda como root e grava firmware. So mude depois de ler o diff.
-PIN="${NETAC_UPSTREAM_COMMIT:-7b2f464871f6c2443691114046c7689e5bba4e4d}"
 if [ -d "$UPSTREAM/.git" ]; then
     aviso "$UPSTREAM ja existe. Nao vou atualizar (um 'git pull' pode mudar o comportamento)."
 else

@@ -52,6 +52,9 @@ SHA = {
 }
 MFR = {0x9B: "YMTC", 0x2C: "Micron", 0xAD: "SK hynix", 0xEC: "Samsung",
        0x98: "Kioxia/Toshiba", 0x45: "SanDisk"}
+if PK["nand"] not in MFR.values():
+    print(f"Pacote com 'nand' desconhecida: {PK['nand']!r}. Use um de: {', '.join(MFR.values())}.")
+    sys.exit(2)
 GRIT, INNO = P.MAGIC_GRIT, P.MAGIC_INNO
 ALL1 = 0xFFFFFFFFFFFFFFFF
 
@@ -139,6 +142,8 @@ def settle(nv, label, maxs=150):
             print(f"[{label}] o controlador se reiniciou durante a espera; enable completo")
             return identify_once(nv, label)
         return None
+    if st != 0:
+        return None
     d = nv.b.read_mem(P.BUF_OFF, 4096)
     f = lambda a, b: d[a:b].decode("latin1").strip("\x00 ")
     ident = (f(4, 24), f(24, 64), f(64, 72))
@@ -150,8 +155,11 @@ def show_mpinfo(d, label):
     if d is None:
         print(f"[{label}] mpinfo: sem resposta"); return None
     out = os.path.join(FW_DIR, f"mpinfo_{label}.bin")
-    with open(out, "wb") as f:
-        f.write(d)
+    try:
+        with open(out, "wb") as f:
+            f.write(d)
+    except OSError as e:
+        out = f"(nao salvo: {e})"
     print(f"[{label}] mpinfo salvo em {out} | bytes nao-zero: {sum(1 for b in d if b)}/4096")
     print("  primeiros 64 bytes:", d[:64].hex())
     achou = set()
@@ -166,16 +174,27 @@ def show_mpinfo(d, label):
     return achou
 
 
+def descarta_teclas():
+    """Enters digitados durante as esperas longas nao podem responder a proxima pergunta."""
+    try:
+        import termios
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    except Exception:
+        pass
+
+
 def hold(nv, msg, code=3):
     print("\n" + msg)
     print("Processo mantido ABERTO. Em outro terminal: lspci -nn -d 1dbe: ; sudo dmesg | tail")
     print("Aperte Enter aqui para encerrar (isso fecha o dispositivo VFIO).")
+    descarta_teclas()
     last = None
     while True:
         r, _, _ = select.select([sys.stdin], [], [], 5)
         if r:
-            sys.stdin.readline()
-            break
+            if sys.stdin.readline():
+                break
+            time.sleep(5)  # EOF (terminal caiu): segue segurando o dispositivo
         s = snap(nv)
         if s != last:
             print(f"  [hold] {fmt(s)}")
@@ -193,14 +212,19 @@ def gate(texto, frase):
 def gate_alive(nv, texto, frase):
     """Como gate(), mas manda um mpinfo (so leitura) a cada 3 s para manter o controlador ativo."""
     print("\n" + "=" * 64 + "\n" + texto)
-    print(f"Digite exatamente {frase} e Enter (Enter vazio aborta). Keepalive ativo.")
+    print(f"Digite exatamente {frase} e Enter (ABORTAR para desistir). Keepalive ativo.")
+    descarta_teclas()
     while True:
         r, _, _ = select.select([sys.stdin], [], [], 3)
         if r:
-            resp = sys.stdin.readline().strip()
-            if resp != frase:
+            linha = sys.stdin.readline()
+            resp = linha.strip()
+            if resp == frase:
+                return
+            if resp:
                 hold(nv, "Abortado pelo usuario; o rdisk NAO foi gravado (loader/programmer ja foram).")
-            return
+            if not linha:
+                time.sleep(3)  # EOF: nao aborta, so mantem o keepalive
         d = nv.get_mpinfo(0, verbose=False)
         if d is None:
             hold(nv, "O controlador parou de responder enquanto esperava a confirmacao.")
@@ -243,6 +267,9 @@ def flash():
     if not verify():
         print("Arquivos ausentes ou com hash diferente. Nada foi enviado ao SSD."); sys.exit(2)
 
+    if "NETAC_CDEV" not in os.environ:
+        print("Defina NETAC_CDEV (use scripts/linux/05-check.sh ou 06-run.sh).")
+        sys.exit(2)
     be = P.VfioCdev(P.CDEV)
     nv = P.Nvme(be)
     print(f"estado inicial: {fmt(snap(nv))}")
@@ -294,7 +321,10 @@ def flash():
 
     # ---- DDR + mpinfo ----
     nv.enable(timeout=20)
-    print("DDR eye:", nv.admin(0xE4, cdw12=3, cdw14=GRIT, cdw15=INNO, timeout=30))
+    ddr = nv.admin(0xE4, cdw12=3, cdw14=GRIT, cdw15=INNO, timeout=30)
+    print("DDR eye:", ddr)
+    if ddr != 0:
+        hold(nv, "FALHOU o treino de DDR. A etapa destrutiva NAO foi feita.")
     time.sleep(5)
     d = None
     for _ in range(12):
@@ -363,11 +393,30 @@ def flash():
 estado = {}
 
 
+class SemQuebra:
+    """Saida que ignora erro de escrita: terminal ou pipe caido nao pode matar o processo."""
+    def __init__(self, f):
+        self.f = f
+
+    def write(self, s):
+        try:
+            return self.f.write(s)
+        except OSError:
+            return len(s)
+
+    def flush(self):
+        try:
+            self.f.flush()
+        except OSError:
+            pass
+
+
 def main():
+    sys.stdout, sys.stderr = SemQuebra(sys.stdout), SemQuebra(sys.stderr)
     # Ctrl+C ou queda do terminal no meio da gravacao deixariam o disco pela metade
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-    if hasattr(signal, "SIGHUP"):
-        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    for nome in ("SIGINT", "SIGHUP", "SIGQUIT", "SIGTERM", "SIGTSTP"):
+        if hasattr(signal, nome):
+            signal.signal(getattr(signal, nome), signal.SIG_IGN)
     try:
         flash()
     except Exception:

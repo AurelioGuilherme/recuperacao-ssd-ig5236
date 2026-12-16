@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verifica hashes dos firmwares e le a identidade do SSD. NAO grava nada.
 source "$(dirname "$0")/_common.sh"
+confere_upstream
 detecta_dev
 acha_cdev
 LOG="$LOG_DIR/check-$(date +%Y%m%d-%H%M%S).log"

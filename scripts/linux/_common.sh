@@ -6,6 +6,8 @@ FW_DIR="${NETAC_FW_DIR:-$ROOT/firmware}"
 UPSTREAM="${NETAC_UPSTREAM:-$ROOT/vendor/netac-nv7000-recovery}"
 PACOTE="${NETAC_PACOTE:-$FW_DIR/pacote-3SJ11.json}"
 LOG_DIR="$ROOT/logs"
+# Commit revisado do upstream: o codigo roda como root e grava firmware. So mude depois de ler o diff.
+PIN="${NETAC_UPSTREAM_COMMIT:-7b2f464871f6c2443691114046c7689e5bba4e4d}"
 mkdir -p "$LOG_DIR"
 
 info()  { printf '\033[1;34m[info]\033[0m %s\n' "$*"; }
@@ -41,4 +43,9 @@ acha_cdev() {
     VF="$(ls "/sys/bus/pci/devices/$DEV/vfio-dev" | head -1)"
     CDEV="/dev/vfio/devices/$VF"
     [ -e "$CDEV" ] || die "$CDEV nao existe."
+}
+
+confere_upstream() {
+    [ "$(git -C "$UPSTREAM" rev-parse HEAD 2>/dev/null)" = "$PIN" ] && git -C "$UPSTREAM" diff --quiet HEAD \
+        || die "$UPSTREAM nao esta no commit revisado $PIN (ou foi alterado). Apague e rode scripts/linux/01-baixar-upstream.sh."
 }

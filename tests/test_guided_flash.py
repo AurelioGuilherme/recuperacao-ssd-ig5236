@@ -13,7 +13,7 @@ def mpinfo(fabricante):
     return bytes(d)
 
 
-def rodar(ident, falha=(), mp=mpinfo(0x9B)):
+def rodar(ident, falha=(), mp=mpinfo(0x9B), cc=0, status_identify=0):
     """Roda 'run' e devolve o que foi enviado ao controlador falso."""
     log, atual = [], list(ident)
 
@@ -24,7 +24,7 @@ def rodar(ident, falha=(), mp=mpinfo(0x9B)):
         return bytes(d)
 
     class Nvme:
-        b = types.SimpleNamespace(rd64=lambda o: 1, rd32=lambda o: 0, dev_addr=lambda o: 0,
+        b = types.SimpleNamespace(rd64=lambda o: 1, rd32=lambda o: cc, dev_addr=lambda o: 0,
                                   zero_mem=lambda *a: None, write_mem=lambda *a: None, read_mem=read_mem)
 
         def __init__(self, be): pass
@@ -34,6 +34,8 @@ def rodar(ident, falha=(), mp=mpinfo(0x9B)):
         def set_fwconfig(self, p): return 0
 
         def admin(self, op, **k):
+            if op == 0x06 and "verbose" in k:
+                return status_identify
             if op == 0x10:
                 log.append("COMMIT")
             if op in (0xE4, 0xD0):
@@ -50,6 +52,7 @@ def rodar(ident, falha=(), mp=mpinfo(0x9B)):
 
     P = types.ModuleType("netac_pipeline")
     P.MAGIC_GRIT = P.MAGIC_INNO = P.BUF_OFF = P.REG_CC = P.REG_CSTS = 0
+    os.environ["NETAC_CDEV"] = "falso"
     P.CDEV, P.VfioCdev, P.Nvme, P.flash_file = "", lambda c: None, Nvme, flash_file
     P.cmfg_conf_page = lambda d: (b"c", None)
     sys.modules["netac_pipeline"] = P
@@ -70,6 +73,7 @@ def rodar(ident, falha=(), mp=mpinfo(0x9B)):
          mock.patch.object(g.time, "time", lambda: next(relogio)), \
          mock.patch.object(g.signal, "signal", lambda *a: None), \
          mock.patch.object(sys, "argv", ["x", "run"]), \
+         mock.patch.object(sys, "stderr", sys.stderr), \
          contextlib.redirect_stdout(io.StringIO()):
         try:
             g.main()
@@ -104,6 +108,27 @@ class Fluxo(unittest.TestCase):
 
     def test_nand_nao_identificada_pede_outra_frase(self):
         self.assertIn("APAGAR SEM CONFIRMAR A NAND", rodar(PROG, mp=bytes(4096)))
+
+    def test_identify_com_erro_depois_do_loader_para(self):
+        log = rodar(ROM, cc=1, status_identify=2)
+        self.assertNotIn("FLASH programmer", log)
+        self.assertEqual(log[-1], "HOLD3")
+
+    def test_ddr_com_erro_impede_o_rdisk(self):
+        log = rodar(PROG, falha=("ddr",))
+        self.assertNotIn("RDISK", log)
+
+    def test_eof_e_enter_vazio_nao_abortam_a_etapa_3(self):
+        rodar(("ABC", "XYZ"))  # importa o modulo com o controlador falso
+        g = sys.modules["guided_flash"]
+        linhas = iter(["", "\n", "FRASE\n"])
+        nv = types.SimpleNamespace(get_mpinfo=lambda *a, **k: b"x")
+        with mock.patch.object(g.select, "select", lambda *a: ([1], [], [])), \
+             mock.patch.object(g.sys, "stdin", types.SimpleNamespace(readline=lambda: next(linhas))), \
+             mock.patch.object(g.time, "sleep", lambda s: None), \
+             contextlib.redirect_stdout(io.StringIO()):
+            g.gate_alive(nv, "t", "FRASE")
+        self.assertIsNone(next(linhas, None))
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ CTRL="$(ls "/sys/bus/pci/devices/$DEV/nvme" 2>/dev/null | head -1 || true)"
 if [ -n "$CTRL" ]; then
     for blk in /dev/${CTRL}n*; do
         [ -b "$blk" ] || continue
-        if lsblk -nr -o MOUNTPOINTS "$blk" | grep -q .; then
+        MONTADO="$(lsblk -nr -o MOUNTPOINT "$blk")" || die "lsblk falhou em $blk. Abortando."
+        if [ -n "${MONTADO//[[:space:]]/}" ]; then
             die "$blk tem particoes MONTADAS. Este e o disco do sistema ou esta em uso. Abortando."
         fi
     done

@@ -105,7 +105,7 @@ Modo check: nada foi gravado. ROM mode: True
 
 ## Passo 9 — Run (grava o firmware)
 
-Fique ao lado do PC. **Não** use Ctrl+C, **não** feche o terminal, **não** deixe suspender.
+Fique ao lado do PC. **Não** use Ctrl+C, **não** feche o terminal, **não** deixe suspender. Por SSH, rode dentro de `tmux` ou `screen`. Na etapa 3, para desistir digite `ABORTAR` (Enter vazio não faz nada).
 
 ```bash
 ./scripts/linux/06-run.sh

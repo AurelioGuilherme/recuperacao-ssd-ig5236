@@ -1,4 +1,5 @@
 # Saida real (resumida: as linhas de chunk foram cortadas) do 06-run.sh que funcionou.
+# Os textos das perguntas sao da versao anterior do script.
 # Versao do script: a mesma logica de tools/guided_flash.py.
 ================================================================
 ETAPAS 1 e 2 (SEM PAUSA ENTRE ELAS): ToRecovery (0xF7), GRAVAR loader.fw e depois
