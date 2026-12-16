@@ -7,8 +7,10 @@ if [ -d "$UPSTREAM/.git" ]; then
     aviso "$UPSTREAM ja existe. Nao vou atualizar (um 'git pull' pode mudar o comportamento)."
 else
     git clone "$URL" "$UPSTREAM" || die "Falha no git clone."
+    git -C "$UPSTREAM" checkout -q "$PIN" || die "Commit $PIN nao encontrado no upstream."
 fi
 COMMIT="$(git -C "$UPSTREAM" rev-parse HEAD)"
+[ "$COMMIT" = "$PIN" ] || die "vendor/ esta no commit $COMMIT, nao no revisado $PIN. Apague $UPSTREAM e rode de novo."
 echo "$COMMIT" > "$LOG_DIR/upstream-commit.txt"
 ok "Upstream em $UPSTREAM (commit $COMMIT)."
 info "Commit registrado em logs/upstream-commit.txt. Se um dia o upstream mudar e algo quebrar:"

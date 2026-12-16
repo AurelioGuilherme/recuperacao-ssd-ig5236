@@ -39,6 +39,9 @@ Todos os itens abaixo aconteceram de verdade durante os nossos testes (ou são a
 | `vfio_pci: unknown parameter 'iommufd' ignored` | Parâmetro extra num `modprobe` antigo | Inofensivo |
 | `nvme set-feature -f 0x0c -v 0` → `Invalid Field in Command` | O comando não enviava a tabela que o APST exige | Inofensivo; use o parâmetro do kernel (`09-desativar-apst.sh`) |
 | `f3write`: `Free space: 78 GB`, `Permission denied` | O ponto de montagem **não** é o NVMe (ficou no disco do sistema) | **Não rode o `f3write`.** Ele encheria o disco do sistema. Use o `08-teste-f3.sh`, que confere isso |
+| `NAO esta em ROM mode nem parado no programmer` | O disco parece saudável (ou o serial do programmer difere do visto no teste) | **Não force.** Nada foi gravado. Confirme o disco com `lspci`/`nvme list` |
+| `hold` com `NAND ... nao combina` ou `Sem mpinfo` | O fabricante lido não é o do pacote, ou o controlador não respondeu | A etapa destrutiva não foi feita. Corte a energia e confira a NAND fisicamente |
+| Pede `APAGAR SEM CONFIRMAR A NAND` | O `mpinfo` não trouxe um fabricante conclusivo | Só continue com a marcação do chip conferida |
 | `Nao consegui importar netac_pipeline` | O upstream não foi baixado | `01-baixar-upstream.sh` |
 | `O netac_pipeline.py do upstream nao tem '...'` | O upstream mudou | `git -C vendor/netac-nv7000-recovery checkout <commit de logs/upstream-commit.txt>` |
 | Download do usbdev.ru dá `HTTP 500` / "Temporary problems with downloading files" | Problema do servidor (afetou todos os arquivos quando testamos) | Tente depois; avise o administrador; veja [`02`](02-obter-firmware.md) |

@@ -186,6 +186,8 @@ Resultado esperado depois do passo 7 (o que vimos): `lspci` com `1dbe:5236`, mod
 - Se algo falha, o script entra em **`hold`** (mantém o dispositivo aberto) em vez de sair.
 - `08` recusa discos montados e o disco do sistema, e só continua se você digitar o caminho do dispositivo.
 
+Testes sem hardware (controlador simulado): `python -m unittest discover tests`.
+
 ## 7. Windows
 
 Há **dois** caminhos. Nenhum depende de portar o script para Windows (veja o motivo em [`docs/05`](docs/05-windows-via-linux-live.md#por-que-não-portamos-o-script-para-windows)).

@@ -10,6 +10,7 @@ fi
 confirma "Vou fazer backup de $F e adicionar nvme_core.default_ps_max_latency_us=0 em GRUB_CMDLINE_LINUX_DEFAULT." "OK"
 sudo cp "$F" "$F.bak.$(date +%Y%m%d%H%M%S)"
 sudo sed -i 's/^\(GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\)"/\1 nvme_core.default_ps_max_latency_us=0"/' "$F"
+grep -q 'nvme_core.default_ps_max_latency_us=0' "$F" || die "Nao consegui editar $F (formato inesperado). Adicione o parametro a mao."
 grep '^GRUB_CMDLINE_LINUX_DEFAULT' "$F"
 if command -v update-grub >/dev/null; then sudo update-grub; else aviso "update-grub nao encontrado; rode o equivalente da sua distro (grub2-mkconfig...)."; fi
 ok "Pronto. Reinicie e confira: cat /proc/cmdline ; cat /sys/module/nvme_core/parameters/default_ps_max_latency_us  (deve dar 0)"
