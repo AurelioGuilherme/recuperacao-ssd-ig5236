@@ -242,7 +242,16 @@ def main():
     if not verify():
         print("Arquivos ausentes ou com hash diferente. Nada foi enviado ao SSD."); sys.exit(2)
 
-    be = P.VfioCdev(P.CDEV)
+    try:
+        be = P.VfioCdev(P.CDEV)
+    except PermissionError:
+        print("\nEPERM ao ligar o dispositivo ao iommufd. Causas comuns:")
+        print("  1) Outro dispositivo do mesmo IOMMU group ainda esta num driver normal.")
+        print("     Rode de novo scripts/linux/04-preparar-vfio.sh (agora ele libera o grupo inteiro).")
+        print("  2) Plataforma sem interrupt remapping. Tente:")
+        print("     echo 1 | sudo tee /sys/module/iommufd/parameters/allow_unsafe_interrupts")
+        print("  Veja tambem: sudo dmesg | tail -30")
+        sys.exit(2)
     nv = P.Nvme(be)
     print(f"estado inicial: {fmt(snap(nv))}")
     if snap(nv)[0] == ALL1:
