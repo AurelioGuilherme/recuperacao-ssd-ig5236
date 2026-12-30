@@ -41,3 +41,28 @@ acha_cdev() {
     CDEV="/dev/vfio/devices/$VF"
     [ -e "$CDEV" ] || die "$CDEV nao existe."
 }
+
+# Lista os outros dispositivos do mesmo IOMMU group do $DEV. Define GRUPO e IRMAOS (array).
+# Pontes PCI (classe 0x0604) sao ignoradas: o driver pcieport nao "segura" o grupo.
+grupo_iommu() {
+    local g="/sys/bus/pci/devices/$DEV/iommu_group"
+    [ -e "$g" ] || die "$DEV nao tem iommu_group. Ative IOMMU no BIOS (VT-d / AMD-Vi) e no kernel (intel_iommu=on ou amd_iommu=on iommu=pt)."
+    GRUPO="$(basename "$(readlink -f "$g")")"
+    IRMAOS=()
+    local d
+    for d in "$g"/devices/*; do
+        d="$(basename "$d")"
+        [ "$d" = "$DEV" ] && continue
+        case "$(cat "/sys/bus/pci/devices/$d/class" 2>/dev/null)" in 0x0604*) continue;; esac
+        IRMAOS+=("$d")
+    done
+}
+
+# Libera interrupcoes "inseguras" (plataformas sem interrupt remapping dao EPERM no BIND_IOMMUFD).
+libera_irq_insegura() {
+    local p
+    for p in /sys/module/iommufd/parameters/allow_unsafe_interrupts \
+             /sys/module/vfio_iommu_type1/parameters/allow_unsafe_interrupts; do
+        [ -w "$p" ] && echo 1 | sudo tee "$p" >/dev/null 2>&1 || true
+    done
+}
